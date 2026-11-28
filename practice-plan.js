@@ -18,12 +18,26 @@
     if (editor) return editor;
     editor=document.createElement('section');editor.className='practice-plan-panel no-print';editor.hidden=true;
     editor.setAttribute('data-morphology-educator-only','');
-    editor.innerHTML='<h2>Set up independent learning</h2><p>Choose a learner and a Migration Route. For a learner new to that Route, start with its first Learn lesson. You can also assign a review or choose a different activity.</p><form class="practice-plan-form"><label>Learner<select id="planLearner" required></select></label><label>Migration Route<select id="planFlight" required>'+options(flights,'Choose a Route')+'</select></label><label id="planLessonLabel" hidden>Learn lesson<select id="planLesson"></select></label><label>Set review (optional)<select id="planReviewSet"></select></label><details class="plan-other-activities"><summary>Other practice choices</summary><p>To assign only a set review, select a review above and leave the lesson and activity blank.</p><div class="practice-plan-form"><label>Word parts<select id="planStudy">'+options(studies,'Choose word parts')+'</select></label><label>Practice focus<select id="planActivity">'+options(activities,'Choose a focus')+'</select></label><label>Word challenge<select id="planChallenge"><option value="standard">Standard Words</option><option value="all">Standard + Stretch Words</option></select></label></div><details class="plan-choice-helper"><summary>Find an activity for a specific skill</summary><p>Choose a skill for a practice suggestion.</p><label for="planTeachingNeed">What does the learner need to work on?</label><select id="planTeachingNeed"><option value="">Choose a teaching need</option><option value="learn">Learn new word-part meanings</option><option value="break">Find meaningful parts in a word</option><option value="infer">Use parts to explain whole-word meaning</option><option value="use">Use a word form in a sentence</option><option value="change">Choose the right grammatical word form</option><option value="transfer">Apply known parts to a new word</option></select><p id="planTeachingAdvice" role="status">Choose a need to see suggested practice.</p><button type="button" id="useTeachingFocus" disabled>Use this focus</button><p><b>Need a quick starting check?</b> Use two familiar words: ask the learner to locate a meaningful part and explain its contribution. Then try one unpracticed word with the same part. Note the explanation before help, then try context or a minimal prompt and record the supported response separately. This informal check does not establish mastery or provide a standardized assessment score.</p><p><b>Choosing a Route:</b> Route 1 emphasizes familiar prefixes and suffixes. Route 2 adds root families and related academic words. Route 3 increases layering, complexity, and independence. Use the level that fits the word-analysis demand, not age alone. Begin with Standard Words.</p></details></details><div class="practice-plan-actions"><button class="plan-primary" id="savePracticePlan" type="submit" disabled>Save learner’s practice plan</button><button id="clearPracticePlan" type="button" disabled>Clear plan</button></div></form><p role="status" id="planStatus"></p><a id="openPlannedPractice" hidden>Open practice with this learner</a>';
-    const host=document.getElementById('reportScreen') || document.querySelector('.educator-entry');host?.append(editor);
+    editor.innerHTML='<h2>Set up independent learning</h2><p class="plan-intro" hidden>Choose a learner and a Migration Route. For a learner new to that Route, start with its first Learn lesson. You can also assign a review or choose a different activity.</p><form class="practice-plan-form" hidden><label>Learner<select id="planLearner" required></select></label><label>Migration Route<select id="planFlight" required>'+options(flights,'Choose a Route')+'</select></label><label id="planLessonLabel" hidden>Learn lesson<select id="planLesson"></select></label><label>Set review (optional)<select id="planReviewSet"></select></label><details class="plan-other-activities"><summary>Other practice choices</summary><p>To assign only a set review, select a review above and leave the lesson and activity blank.</p><div class="practice-plan-form"><label>Word parts<select id="planStudy">'+options(studies,'Choose word parts')+'</select></label><label>Practice focus<select id="planActivity">'+options(activities,'Choose a focus')+'</select></label><label>Word challenge<select id="planChallenge"><option value="standard">Standard Words</option><option value="all">Standard + Stretch Words</option></select></label></div><details class="plan-choice-helper"><summary>Find an activity for a specific skill</summary><p>Choose a skill for a practice suggestion.</p><label for="planTeachingNeed">What does the learner need to work on?</label><select id="planTeachingNeed"><option value="">Choose a teaching need</option><option value="learn">Learn new word-part meanings</option><option value="break">Find meaningful parts in a word</option><option value="infer">Use parts to explain whole-word meaning</option><option value="use">Use a word form in a sentence</option><option value="change">Choose the right grammatical word form</option><option value="transfer">Apply known parts to a new word</option></select><p id="planTeachingAdvice" role="status">Choose a need to see suggested practice.</p><button type="button" id="useTeachingFocus" disabled>Use this focus</button><p><b>Need a quick starting check?</b> Use two familiar words: ask the learner to locate a meaningful part and explain its contribution. Then try one unpracticed word with the same part. Note the explanation before help, then try context or a minimal prompt and record the supported response separately. This informal check does not establish mastery or provide a standardized assessment score.</p><p><b>Choosing a Route:</b> Route 1 emphasizes familiar prefixes and suffixes. Route 2 adds root families and related academic words. Route 3 increases layering, complexity, and independence. Use the level that fits the word-analysis demand, not age alone. Begin with Standard Words.</p></details></details><div class="practice-plan-actions"><button class="plan-primary" id="savePracticePlan" type="submit" disabled>Save learner’s practice plan</button><button id="clearPracticePlan" type="button" disabled>Clear plan</button></div></form><p role="status" id="planStatus"></p><a id="openPlannedPractice" hidden>Open practice with this learner</a>';
+    const reportScreen = document.getElementById('reportScreen');
+    const workspace = document.querySelector('.educator-entry');
+    const actions = workspace?.querySelector('.educator-main-actions');
+    if (reportScreen) reportScreen.append(editor);
+    else if (actions) actions.after(editor);
+    else workspace?.append(editor);
     const advice={learn:'Start with Learn: introduce a meaning, model a related word, and ask for an explanation.',break:'Try Break It Apart with transparent words. Check whether the learner can explain the parts as well as locate them.',infer:'Try Figure It Out. Ask for a meaning explanation and how the morpheme and context support it.',use:'Try Use It with a combined word-part set. Add a learner-generated sentence to check productive use.',change:'Try Change It with a suffix-containing combined set. Ask why the selected form fits the sentence.',transfer:'Try Figure It Out with a fresh word containing familiar parts, then check a new short text without answer choices. This is a suggested transfer check, not an app mastery score.'};
     editor.querySelector('#planTeachingNeed').addEventListener('change',()=>{const need=editor.querySelector('#planTeachingNeed').value;editor.querySelector('#planTeachingAdvice').textContent=advice[need]||'Choose a need to see suggested practice.';editor.querySelector('#useTeachingFocus').disabled=!need;});
     editor.querySelector('#useTeachingFocus').addEventListener('click',()=>{const need=editor.querySelector('#planTeachingNeed').value,mode=need==='transfer'?'infer':need;availability();const option=[...field('planActivity').options].find(o=>o.value===mode);if(!option||option.disabled){editor.querySelector('#planTeachingAdvice').textContent='Choose a compatible Route and word-part set first, then use this focus. Sentence and word-form activities require a combined set.';return;}field('planActivity').value=mode;field('planLesson').value='';editor.querySelector('.plan-other-activities').open=true;editor.querySelector('#planTeachingAdvice').textContent=advice[need]+' Focus selected. Review the learner, Route, word parts, and vocabulary before saving. Nothing has been saved yet.';});
-    const accessLink=document.createElement('a');accessLink.href='https://firstvololearning-ctrl.github.io/First-Volo-Account/';accessLink.textContent='Review learner permissions and class access in My First Volo →';editor.append(accessLink);
+    const rosterLinks = document.createElement('div');
+    rosterLinks.className = 'practice-plan-actions';
+    editor.append(rosterLinks);
+    const accessLink=document.createElement('a');accessLink.href='https://firstvololearning-ctrl.github.io/First-Volo-Account/';accessLink.textContent='Manage Student Mode access in My First Volo →';rosterLinks.append(accessLink);
+    const sharedLink = document.createElement('a');
+    sharedLink.href = 'program-progress.html';
+    sharedLink.textContent = 'Manage learners for teacher-led practice';
+    sharedLink.hidden = true;
+    sharedLink.className = 'plan-shared-roster';
+    rosterLinks.append(sharedLink);
     editor.querySelector('form').addEventListener('submit',e=>{e.preventDefault();write(false);});
     editor.querySelector('#clearPracticePlan').addEventListener('click',()=>write(true));
     editor.querySelector('#planLearner').addEventListener('change',loadSelected);
@@ -90,15 +104,33 @@
   }
   async function showEditor() {
     const c=access.getContext();if(c.status!=='authorized'||c.mode==='student')return;
-    makeEditor();editor.hidden=false;editor.querySelectorAll('select').forEach(n=>{n.disabled=false;});editor.scrollIntoView({behavior:'smooth',block:'start'});
+    makeEditor();
+    editor.hidden = false;
+    const form = editor.querySelector('form');
+    const intro = editor.querySelector('.plan-intro');
+    const sharedLink = editor.querySelector('.plan-shared-roster');
+    form.hidden = true;
+    intro.hidden = true;
+    sharedLink.hidden = true;
+    field('openPlannedPractice').hidden = true;
+    editor.querySelectorAll('select').forEach(select => { select.disabled = false; });
+    editor.scrollIntoView({behavior:'smooth',block:'start'});
     const ticket=++request,expected=identity(c);revision=null;field('savePracticePlan').disabled=true;field('clearPracticePlan').disabled=true;field('planStatus').textContent='Loading learners with current Morphology access…';
     let result;try{result=await access.client.rpc('list_morphology_practice_plan_learners');}catch{result={error:true};}
     if(ticket!==request||identity(access.getContext())!==expected)return;
     field('planLearner').replaceChildren(new Option('Choose a learner',''));
     if(result.error){field('planStatus').textContent='Learners could not be checked. Try opening the plan again. Nothing was saved.';return;}
-    (result.data||[]).forEach(s=>{if(uuid.test(s.student_id))field('planLearner').add(new Option(s.display_name,s.student_id));});
+    const learners = (result.data || []).filter(learner => uuid.test(learner?.student_id));
+    if (!learners.length) {
+      field('planStatus').textContent = 'No learners currently have Student Mode access for Morphology. Independent plans require approved permission and class access. You can still lead practice together.';
+      sharedLink.hidden = false;
+      return;
+    }
+    learners.forEach(learner => field('planLearner').add(new Option(learner.display_name, learner.student_id)));
+    intro.hidden = false;
+    form.hidden = false;
     const linked=c.studentId || report.studentId;if(uuid.test(linked||'') && [...field('planLearner').options].some(o=>o.value===linked))field('planLearner').value=linked;
-    field('planStatus').textContent=(result.data||[]).length?'Choose a learner, then pick a Route and what to assign.':'No learners currently have enabled Morphology permission and class access. Review access in My First Volo. Nothing was saved.';
+    field('planStatus').textContent='';
     if(field('planLearner').value)await loadSelected();
   }
   async function loadSelected() {

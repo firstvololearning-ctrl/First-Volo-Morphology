@@ -3,13 +3,13 @@ const {JSDOM}=require('jsdom');
 const id='82222222-2222-4222-8222-222222222222';
 const plan={flight:'4-5',study:'root-suffix',activity:'use',challenge:false};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-function setup(mode='educator',saved=null,failSave=false,mapRoute=''){
+function setup(mode='educator',saved=null,failSave=false,mapRoute='',roster=[{student_id:id,display_name:'Fictional learner'}]){
  const dom=new JSDOM(fs.readFileSync('index.html','utf8'),{url:'https://example.test/',runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
  w.HTMLElement.prototype.scrollIntoView=function(){};
  let context={status:'authorized',mode,userId:'fictional-owner',studentId:mode==='student'?id:null};const listeners=[],calls=[];
  w.FirstVoloMorphologyAccess={getContext:()=>context,subscribe:fn=>{listeners.push(fn);fn(context);},client:{rpc:async(name,args)=>{
   calls.push({name,args});
-  if(name==='list_morphology_practice_plan_learners')return {data:[{student_id:id,display_name:'Fictional learner'}]};
+  if(name==='list_morphology_practice_plan_learners')return {data:roster};
   if(name==='get_morphology_practice_plan')return {data:[{student_id:id,plan:saved,revision:saved?1:0}]};
   if(name==='save_morphology_practice_plan')return failSave?{error:{message:'denied'}}:{data:[{student_id:id,plan:args.p_plan,revision:1}]};
   return {error:true};
@@ -25,6 +25,23 @@ function setup(mode='educator',saved=null,failSave=false,mapRoute=''){
  for (const file of ['word-inventory.js','token-sets.js','lesson-choices.js','earlier-word-parts.js','practice-plan.js']) w.eval(fs.readFileSync(file,'utf8'));
  return {w,calls,publish:c=>{context=c;listeners.forEach(fn=>fn(c));},close:()=>dom.window.close()};
 }
+test('an empty independent roster explains the restriction and shows both setup paths', async () => {
+  const {w,calls,close} = setup('educator',null,false,'',[]);
+  try {
+    w.document.getElementById('openPracticePlan').click();
+    await tick();
+    const panel = w.document.querySelector('.educator-entry > .practice-plan-panel');
+    assert.ok(panel.querySelector('form').hidden);
+    assert.match(panel.querySelector('#planStatus').textContent, /No learners currently have Student Mode access/);
+    const shared = panel.querySelector('.plan-shared-roster');
+    assert.equal(shared.hidden,false);
+    assert.equal(shared.getAttribute('href'),'program-progress.html');
+    assert.match(panel.querySelector('a[href*="First-Volo-Account"]').textContent, /Manage Student Mode access/);
+    assert.ok(w.document.querySelector('.educator-entry > .educator-secondary-actions a[href="program-progress.html"]'));
+    assert.deepEqual(calls.map(c=>c.name),['list_morphology_practice_plan_learners']);
+  } finally { close(); }
+});
+
 test('educator confirms enum choices; save has learner and revision but no assessment responses',async()=>{
  const {w,calls,close}=setup();w.document.getElementById('openPracticePlan').click();await tick();const d=w.document;
  d.getElementById('planLearner').value=id;d.getElementById('planLearner').dispatchEvent(new w.Event('change'));await tick();
