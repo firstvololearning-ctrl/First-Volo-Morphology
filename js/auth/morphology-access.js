@@ -168,6 +168,60 @@
     });
   }
 
+  function createTestAuthorizationControls(student, ownerId) {
+    const authorized = Boolean(student.test_authorized_until);
+    const details = document.createElement("details");
+    details.className = "morphology-test-authorization-controls";
+    const summary = document.createElement("summary");
+    summary.textContent = authorized
+      ? "Revoke test authorization" : "Authorize fictional test learner";
+    const form = document.createElement("form");
+    const explanation = document.createElement("p");
+    explanation.textContent = authorized
+      ? `Revoke fictional testing authorization for ${student.display_name}?`
+      : `Authorize ${student.display_name} for fictional testing for up to 30 days.`;
+    form.append(explanation);
+    const confirmation = document.createElement("input");
+    if (!authorized) {
+      const label = document.createElement("label");
+      confirmation.type = "checkbox";
+      confirmation.required = true;
+      label.append(confirmation, document.createTextNode(
+        " I confirm this learner contains only fictional test data and no real student information."
+      ));
+      form.append(label);
+    }
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.className = "morphology-access-return";
+    save.textContent = authorized ? "Revoke authorization" : "Authorize test learner";
+    const message = document.createElement("p");
+    message.setAttribute("role", "status");
+    form.append(save, message);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!form.reportValidity() || context.userId !== ownerId) return;
+      const expectedGeneration = generation;
+      save.disabled = true;
+      message.textContent = "Saving authorization…";
+      try {
+        const result = await client.rpc("set_morphology_test_authorization", {
+          p_student_id: student.student_id,
+          p_authorized: !authorized,
+          p_fictional_only: !authorized && confirmation.checked
+        });
+        if (result.error) throw new Error("Authorization could not be saved");
+        if (expectedGeneration !== generation) return;
+        await resolveForSession({ user: currentUser });
+      } catch (_error) {
+        message.textContent = "Authorization could not be saved. Please try again.";
+        save.disabled = false;
+      }
+    });
+    details.append(summary, form);
+    return details;
+  }
+
   function renderEducatorStudents(next) {
     const roster = document.getElementById("morphologyAccountStudents");
     if (!roster) return;
@@ -187,6 +241,8 @@
     choices.className = "morphology-account-student-choices";
 
     for (const student of next.educatorStudents || []) {
+      const choice = document.createElement("div");
+      choice.className = "morphology-account-student-card";
       const link = document.createElement("a");
       const url = new URL(window.location.href);
       url.searchParams.set("studentId", student.student_id);
@@ -199,12 +255,27 @@
       if (student.student_id === next.studentId) {
         link.setAttribute("aria-current", "true");
       }
-      if (student.progress_available === false) {
+      if (student.test_authorized_until && student.progress_available === true) {
+        const status = document.createElement("small");
+        status.className = "morphology-test-authorized-status";
+        status.textContent = "Test learner authorized";
+        link.append(status);
+        const expiry = document.createElement("p");
+        expiry.className = "morphology-test-expiry";
+        expiry.textContent = "Your fictional testing authorization expires " +
+          new Date(student.test_authorized_until).toLocaleDateString() + ".";
+        choice.append(expiry);
+      } else if (student.progress_available === false) {
         const status = document.createElement("small");
         status.textContent = "Permission needed";
         link.append(status);
       }
-      choices.append(link);
+      choice.prepend(link);
+      if (next.canAuthorizeTestLearners &&
+          (student.test_authorized_until || student.progress_available === false)) {
+        choice.append(createTestAuthorizationControls(student, next.userId));
+      }
+      choices.append(choice);
     }
 
     const message = document.createElement("p");
@@ -267,6 +338,11 @@
         gate.innerHTML = `<div><h1>Permission needed for this student</h1><p id="morphologyPermissionStudent"></p><p>Morphology is enabled for this student’s class, but the required permission has not been verified. Progress access is waiting for that approval.</p><p>Creating a student login or enabling class access does not complete the permission step.</p><div class="morphology-access-actions"><a class="morphology-access-return" href="program-progress.html" data-morphology-student-choice>Choose a learner in Morphology</a><a class="morphology-access-return" href="${FIRST_VOLO_URL}privacy-status.html">View permission availability</a><a class="morphology-access-return" href="${FIRST_VOLO_URL}">Return to My First Volo</a></div></div>`;
         const name = document.getElementById("morphologyPermissionStudent");
         if (name) name.textContent = next.studentName;
+        if (next.canAuthorizeTestLearners) {
+          gate.querySelector("div")?.append(createTestAuthorizationControls({
+            student_id: next.studentId, display_name: next.studentName
+          }, next.userId));
+        }
       } else {
         gate.innerHTML = `<div><h1>Student access unavailable</h1><p>This student could not be opened in Morphology. Return to My First Volo and choose a student you can access.</p><a class="morphology-access-return" href="${FIRST_VOLO_URL}">Return to My First Volo</a></div>`;
       }
@@ -295,6 +371,7 @@
     ].every((key) => (left?.[key] ?? null) === (right?.[key] ?? null)) &&
       left?.studentName === right?.studentName &&
       left?.rosterUnavailable === right?.rosterUnavailable &&
+      left?.canAuthorizeTestLearners === right?.canAuthorizeTestLearners &&
       JSON.stringify(left?.educatorStudents) === JSON.stringify(right?.educatorStudents);
   }
 
@@ -332,7 +409,7 @@
   }
 
   async function loadEducatorStudents(user) {
-    const [students, classes, memberships, productAccess, approved] = await Promise.all([
+    const [students, classes, memberships, productAccess, approved, testing] = await Promise.all([
       client.from("students").select("id,display_name")
         .eq("owner_user_id", user.id).is("archived_at", null).order("display_name"),
       client.from("classes").select("id")
@@ -342,6 +419,8 @@
       client.from("class_product_access").select("class_id")
         .eq("owner_user_id", user.id).eq("product_key", PRODUCT_KEY),
       Promise.resolve().then(() => client.rpc("list_morphology_practice_plan_learners"))
+        .catch(() => ({ error: true })),
+      Promise.resolve().then(() => client.rpc("get_morphology_test_authorization_context"))
         .catch(() => ({ error: true }))
     ]);
     if ([students, classes, memberships, productAccess].some(
@@ -360,20 +439,27 @@
     const approvedRows = !approved.error && Array.isArray(approved.data)
       ? approved.data : null;
     const approvedStudents = new Set((approvedRows || []).map((item) => item.student_id));
+    const testAuthorizations = new Map((!testing.error && Array.isArray(testing.data?.authorizations)
+      ? testing.data.authorizations : []).map((item) => [item.student_id, item.expires_at]));
 
-    return students.data.filter((student) => morphologyStudents.has(student.id))
+    const roster = students.data.filter((student) => morphologyStudents.has(student.id))
       .map((student) => {
         let progressAvailable = null;
         if (approvedStudents.has(student.id)) progressAvailable = true;
         // This existing RPC returns at most 500 rows. An incomplete or failed
         // list cannot establish that an unlisted student lacks permission.
         else if (approvedRows && approvedRows.length < 500) progressAvailable = false;
-        return {
+        const row = {
           student_id: student.id,
           display_name: student.display_name,
           progress_available: progressAvailable
         };
+        if (testAuthorizations.has(student.id)) {
+          row.test_authorized_until = testAuthorizations.get(student.id);
+        }
+        return row;
       });
+    return { students: roster, canAuthorizeTestLearners: !testing.error && testing.data?.can_authorize === true };
   }
 
   async function authorizeUser(user, expectedGeneration) {
@@ -407,8 +493,11 @@
 
       let educatorStudents = [];
       let rosterUnavailable = false;
+      let canAuthorizeTestLearners = false;
       try {
-        educatorStudents = await loadEducatorStudents(user);
+        const roster = await loadEducatorStudents(user);
+        educatorStudents = roster.students;
+        canAuthorizeTestLearners = roster.canAuthorizeTestLearners;
       } catch (_error) {
         rosterUnavailable = true;
       }
@@ -427,7 +516,8 @@
             userId: user.id,
             educatorId: accessRow.educator_id || user.id,
             studentId: rosterStudent.student_id,
-            studentName: rosterStudent.display_name
+            studentName: rosterStudent.display_name,
+            canAuthorizeTestLearners
           }, expectedGeneration);
         }
         const controller = new AbortController();
@@ -478,6 +568,7 @@
           classId: null,
           educatorId: selected.educator_user_id || accessRow.educator_id || user.id,
           educatorStudents,
+          canAuthorizeTestLearners,
           rosterUnavailable
         }, expectedGeneration);
       }
@@ -487,6 +578,7 @@
         mode: "educator",
         userId: user.id,
         educatorStudents,
+        canAuthorizeTestLearners,
         rosterUnavailable,
         studentId: null,
         classId: null,

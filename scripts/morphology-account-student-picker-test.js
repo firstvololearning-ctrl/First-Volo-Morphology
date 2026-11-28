@@ -13,7 +13,7 @@ const roster = [
   { student_id: B, display_name: "<img src=x onerror=alert(1)>", progress_available: false }
 ];
 
-async function setup(page, search = "", rosterError = false) {
+async function setup(page, search = "", rosterError = false, testing = {}) {
   const dom = new JSDOM('<body><main><section id="morphologyAccountStudents" hidden></section></main></body>', {
     url: `https://example.test/Morphology/${page}${search}`,
     runScripts: "outside-only"
@@ -21,6 +21,7 @@ async function setup(page, search = "", rosterError = false) {
   const { window } = dom;
   const calls = [];
   let authListener;
+  let testAuthorized = testing.authorized === true;
   window.setInterval = () => 1;
   window.supabase = { createClient: () => ({
     rpc(name, args) {
@@ -29,7 +30,19 @@ async function setup(page, search = "", rosterError = false) {
         return Promise.resolve({ data: [{ access_mode: "educator", educator_id: "educator" }] });
       }
       if (name === "list_morphology_practice_plan_learners") {
-        return Promise.resolve({ data: roster.filter(student => student.progress_available) });
+        return Promise.resolve({ data: roster.filter(student => student.progress_available ||
+          (student.student_id === B && testAuthorized)) });
+      }
+      if (name === "get_morphology_test_authorization_context") {
+        return Promise.resolve({ data: {
+          can_authorize: testing.enabled === true,
+          authorizations: testAuthorized ? [{ student_id: B, expires_at: "2026-12-28T19:00:00Z" }] : []
+        } });
+      }
+      if (name === "set_morphology_test_authorization") {
+        if (testing.saveError) return Promise.resolve({ error: { message: "denied" } });
+        testAuthorized = args.p_authorized;
+        return Promise.resolve({ data: [{ student_id: args.p_student_id }] });
       }
       assert.equal(name, "get_morphology_student_state_for_educator");
       return { abortSignal: async () => ({ data: [{
@@ -123,5 +136,72 @@ test("sign-out removes all account student labels", async () => {
     const section = boot.window.document.getElementById("morphologyAccountStudents");
     assert.equal(section.hidden, true);
     assert.equal(section.childElementCount, 0);
+  } finally { boot.close(); }
+});
+
+test("only enabled testing accounts see the fictional authorization action", async () => {
+  const enabled = await setup("program-progress.html", "", false, { enabled: true });
+  const ordinary = await setup("program-progress.html");
+  try {
+    assert.equal(enabled.window.document.querySelectorAll(".morphology-test-authorization-controls").length, 1);
+    assert.equal(ordinary.window.document.querySelectorAll(".morphology-test-authorization-controls").length, 0);
+  } finally { enabled.close(); ordinary.close(); }
+});
+
+test("authorizing requires fictional-data confirmation and updates the status", async () => {
+  const boot = await setup("program-progress.html", "", false, { enabled: true });
+  try {
+    const form = boot.window.document.querySelector(".morphology-test-authorization-controls form");
+    const submit = () => form.dispatchEvent(new boot.window.Event("submit", { bubbles: true, cancelable: true }));
+    submit();
+    await new Promise(setImmediate);
+    assert.equal(boot.calls.some(call => call.name === "set_morphology_test_authorization"), false);
+    form.querySelector("input").checked = true;
+    submit();
+    await new Promise(setImmediate);
+    const args = boot.calls.find(call => call.name === "set_morphology_test_authorization").args;
+    assert.equal(args.p_student_id, B);
+    assert.equal(args.p_authorized, true);
+    assert.equal(args.p_fictional_only, true);
+    const doc = boot.window.document;
+    assert.match(doc.getElementById("morphologyAccountStudents").textContent, /Test learner authorized/);
+    assert.match(doc.getElementById("morphologyAccountStudents").textContent, /authorization expires/);
+  } finally { boot.close(); }
+});
+
+test("the permission gate offers authorization to an enabled testing account", async () => {
+  const boot = await setup("program-progress.html", `?studentId=${B}`, false, { enabled: true });
+  try {
+    const form = boot.window.document.querySelector("#morphologyAccessGate form");
+    assert.ok(form);
+    form.querySelector("input").checked = true;
+    form.dispatchEvent(new boot.window.Event("submit", { bubbles: true, cancelable: true }));
+    await new Promise(setImmediate);
+    assert.equal(boot.window.FirstVoloMorphologyAccess.getContext().status, "authorized");
+    assert.equal(boot.window.FirstVoloMorphologyAccess.getContext().studentId, B);
+  } finally { boot.close(); }
+});
+
+test("test authorization can be revoked from the same learner card", async () => {
+  const boot = await setup("program-progress.html", "", false, { enabled: true, authorized: true });
+  try {
+    const form = boot.window.document.querySelector(".morphology-test-authorization-controls form");
+    form.dispatchEvent(new boot.window.Event("submit", { bubbles: true, cancelable: true }));
+    await new Promise(setImmediate);
+    assert.equal(boot.calls.find(call => call.name === "set_morphology_test_authorization").args.p_authorized, false);
+    assert.doesNotMatch(boot.window.document.getElementById("morphologyAccountStudents").textContent, /Test learner authorized/);
+  } finally { boot.close(); }
+});
+
+test("failed authorization keeps the learner blocked and lets the user retry", async () => {
+  const boot = await setup("program-progress.html", "", false, { enabled: true, saveError: true });
+  try {
+    const form = boot.window.document.querySelector(".morphology-test-authorization-controls form");
+    form.querySelector("input").checked = true;
+    form.dispatchEvent(new boot.window.Event("submit", { bubbles: true, cancelable: true }));
+    await new Promise(setImmediate);
+    assert.match(form.textContent, /could not be saved/);
+    assert.equal(form.querySelector("button").disabled, false);
+    assert.doesNotMatch(boot.window.document.getElementById("morphologyAccountStudents").textContent, /Test learner authorized/);
   } finally { boot.close(); }
 });

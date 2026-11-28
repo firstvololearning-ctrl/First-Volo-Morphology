@@ -70,6 +70,53 @@ html[data-morphology-page-allowed="false"]
   font-weight: 500;
 }
 
+.morphology-account-student-choice .morphology-test-authorized-status {
+  color: #216440;
+}
+
+.morphology-test-expiry {
+  max-width: 320px;
+  padding-top: 8px;
+  font-size: 0.875rem;
+}
+
+.morphology-test-authorization-controls {
+  max-width: 420px;
+  margin-top: 12px;
+  text-align: left;
+}
+
+.morphology-test-authorization-controls summary {
+  min-height: 44px;
+  padding: 10px 4px;
+  color: #174b79;
+  font: 600 1rem/1.5 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.morphology-test-authorization-controls form {
+  padding: 16px;
+  border: 1px solid #c8d9e9;
+  border-radius: 12px;
+  background: white;
+  color: #173a64;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+.morphology-test-authorization-controls label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.morphology-test-authorization-controls input[type="checkbox"] {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 3px;
+}
+
 .morphology-account-student-choice[aria-current="true"],
 .morphology-account-student-choice:hover,
 .morphology-account-student-choice:focus-visible {

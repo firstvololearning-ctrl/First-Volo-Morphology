@@ -201,6 +201,9 @@ async function bootAccess(search, user, selectedResponse, educatorStudents = [])
       if (name === "list_morphology_practice_plan_learners") {
         return Promise.resolve({ data: educatorStudents.filter(student => student.progress_available), error: null });
       }
+      if (name === "get_morphology_test_authorization_context") {
+        return Promise.resolve({ data: { can_authorize: false, authorizations: [] } });
+      }
       throw new Error(`Unexpected RPC ${name}`);
     },
     from(table) {
@@ -479,7 +482,8 @@ test("educator without studentId remains generic educator", async () => {
   assert.equal(boot.context.mode, "educator");
   assert.equal(boot.context.studentId, null);
   assert.deepEqual(boot.calls.map(call => call.name), [
-    "get_morphology_access_context", "list_morphology_practice_plan_learners"
+    "get_morphology_access_context", "list_morphology_practice_plan_learners",
+    "get_morphology_test_authorization_context"
   ]);
 });
 
