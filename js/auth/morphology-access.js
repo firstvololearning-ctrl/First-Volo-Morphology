@@ -137,6 +137,9 @@
     const links = document.querySelectorAll?.("a[href]") || [];
 
     links.forEach((link) => {
+      if (link.hasAttribute?.("data-morphology-student-choice")) {
+        return;
+      }
       const href = link.getAttribute("href");
 
       if (!href || href.startsWith("#")) {
@@ -163,6 +166,59 @@
       url.searchParams.set("studentId", next.studentId);
       link.setAttribute("href", url.href);
     });
+  }
+
+  function renderEducatorStudents(next) {
+    const roster = document.getElementById("morphologyAccountStudents");
+    if (!roster) return;
+
+    roster.hidden = next.status !== "authorized" ||
+      !["educator", "educator-selected"].includes(next.mode);
+    if (roster.hidden) {
+      roster.replaceChildren();
+      return;
+    }
+
+    const heading = document.createElement("h3");
+    heading.textContent = "My First Volo students";
+    const description = document.createElement("p");
+    description.textContent = "Choose a student from your Morphology-enabled classes.";
+    const choices = document.createElement("div");
+    choices.className = "morphology-account-student-choices";
+
+    for (const student of next.educatorStudents || []) {
+      const link = document.createElement("a");
+      const url = new URL(window.location.href);
+      url.searchParams.set("studentId", student.student_id);
+      link.href = url.href;
+      link.className = "morphology-account-student-choice";
+      link.setAttribute("data-morphology-student-choice", "");
+      const name = document.createElement("span");
+      name.textContent = student.display_name;
+      link.append(name);
+      if (student.student_id === next.studentId) {
+        link.setAttribute("aria-current", "true");
+      }
+      if (student.progress_available === false) {
+        const status = document.createElement("small");
+        status.textContent = "Permission needed";
+        link.append(status);
+      }
+      choices.append(link);
+    }
+
+    const message = document.createElement("p");
+    message.setAttribute("role", "status");
+    message.textContent = next.rosterUnavailable
+      ? "Your account students could not be loaded. Refresh this page to try again."
+      : next.educatorStudents?.length
+        ? ""
+        : "No students are in your Morphology-enabled classes yet.";
+    message.hidden = !message.textContent;
+    const manage = document.createElement("a");
+    manage.href = FIRST_VOLO_URL;
+    manage.textContent = "Add or manage account students";
+    roster.replaceChildren(heading, description, choices, message, manage);
   }
 
   function applyAccessUI(next) {
@@ -194,6 +250,7 @@
       educatorSelectedIdentity.hidden = !showSelectedIdentity;
     }
     preserveSelectedStudentNavigation(next);
+    renderEducatorStudents(next);
     const gate = document.getElementById("morphologyAccessGate");
     if (!gate) return;
 
@@ -206,7 +263,13 @@
     if (next.status === "loading") {
       gate.innerHTML = '<div><h1>Checking First Volo access…</h1><p>Please wait.</p></div>';
     } else if (next.status === "selected-error") {
-      gate.innerHTML = `<div><h1>Student access unavailable</h1><p>This student could not be opened in Morphology. Return to My First Volo and choose a student you can access.</p><a class="morphology-access-return" href="${FIRST_VOLO_URL}">Return to My First Volo</a></div>`;
+      if (next.accessReason === "permission-required") {
+        gate.innerHTML = `<div><h1>Permission needed for this student</h1><p id="morphologyPermissionStudent"></p><p>Morphology is enabled for this student’s class, but the required permission has not been verified. Progress access is waiting for that approval.</p><p>Creating a student login or enabling class access does not complete the permission step.</p><div class="morphology-access-actions"><a class="morphology-access-return" href="program-progress.html" data-morphology-student-choice>Choose a learner in Morphology</a><a class="morphology-access-return" href="${FIRST_VOLO_URL}privacy-status.html">View permission availability</a><a class="morphology-access-return" href="${FIRST_VOLO_URL}">Return to My First Volo</a></div></div>`;
+        const name = document.getElementById("morphologyPermissionStudent");
+        if (name) name.textContent = next.studentName;
+      } else {
+        gate.innerHTML = `<div><h1>Student access unavailable</h1><p>This student could not be opened in Morphology. Return to My First Volo and choose a student you can access.</p><a class="morphology-access-return" href="${FIRST_VOLO_URL}">Return to My First Volo</a></div>`;
+      }
     } else if (next.accessReason === "no-entitlement") {
       gate.innerHTML = `<div><h1>Morphology access is not active</h1><p>Your account does not have active Morphology access.</p><a class="morphology-access-return" href="${FIRST_VOLO_URL}">View My First Volo</a></div>`;
     } else {
@@ -229,7 +292,10 @@
       "studentId",
       "classId",
       "educatorId"
-    ].every((key) => (left?.[key] ?? null) === (right?.[key] ?? null));
+    ].every((key) => (left?.[key] ?? null) === (right?.[key] ?? null)) &&
+      left?.studentName === right?.studentName &&
+      left?.rosterUnavailable === right?.rosterUnavailable &&
+      JSON.stringify(left?.educatorStudents) === JSON.stringify(right?.educatorStudents);
   }
 
   function publish(next, expectedGeneration) {
@@ -265,6 +331,51 @@
     return context;
   }
 
+  async function loadEducatorStudents(user) {
+    const [students, classes, memberships, productAccess, approved] = await Promise.all([
+      client.from("students").select("id,display_name")
+        .eq("owner_user_id", user.id).is("archived_at", null).order("display_name"),
+      client.from("classes").select("id")
+        .eq("owner_user_id", user.id).is("archived_at", null),
+      client.from("class_memberships").select("class_id,student_id")
+        .eq("owner_user_id", user.id),
+      client.from("class_product_access").select("class_id")
+        .eq("owner_user_id", user.id).eq("product_key", PRODUCT_KEY),
+      Promise.resolve().then(() => client.rpc("list_morphology_practice_plan_learners"))
+        .catch(() => ({ error: true }))
+    ]);
+    if ([students, classes, memberships, productAccess].some(
+      (result) => result.error || !Array.isArray(result.data)
+    )) {
+      throw new Error("Account student roster unavailable");
+    }
+
+    const activeClasses = new Set(classes.data.map((item) => item.id));
+    const morphologyClasses = new Set(productAccess.data
+      .filter((item) => activeClasses.has(item.class_id))
+      .map((item) => item.class_id));
+    const morphologyStudents = new Set(memberships.data
+      .filter((item) => morphologyClasses.has(item.class_id))
+      .map((item) => item.student_id));
+    const approvedRows = !approved.error && Array.isArray(approved.data)
+      ? approved.data : null;
+    const approvedStudents = new Set((approvedRows || []).map((item) => item.student_id));
+
+    return students.data.filter((student) => morphologyStudents.has(student.id))
+      .map((student) => {
+        let progressAvailable = null;
+        if (approvedStudents.has(student.id)) progressAvailable = true;
+        // This existing RPC returns at most 500 rows. An incomplete or failed
+        // list cannot establish that an unlisted student lacks permission.
+        else if (approvedRows && approvedRows.length < 500) progressAvailable = false;
+        return {
+          student_id: student.id,
+          display_name: student.display_name,
+          progress_available: progressAvailable
+        };
+      });
+  }
+
   async function authorizeUser(user, expectedGeneration) {
     const { data, error } = await client.rpc(
       "get_morphology_access_context"
@@ -294,7 +405,31 @@
         }, expectedGeneration);
       }
 
+      let educatorStudents = [];
+      let rosterUnavailable = false;
+      try {
+        educatorStudents = await loadEducatorStudents(user);
+      } catch (_error) {
+        rosterUnavailable = true;
+      }
+      if (expectedGeneration !== generation) return context;
+
       if (target.present) {
+        const rosterStudent = educatorStudents.find(
+          (student) => student.student_id === target.studentId
+        );
+        if (rosterStudent?.progress_available === false) {
+          return publish({
+            ...LOCKED_CONTEXT,
+            status: "selected-error",
+            accessReason: "permission-required",
+            mode: "educator-selected",
+            userId: user.id,
+            educatorId: accessRow.educator_id || user.id,
+            studentId: rosterStudent.student_id,
+            studentName: rosterStudent.display_name
+          }, expectedGeneration);
+        }
         const controller = new AbortController();
         selectedReadAbortController = controller;
         const { data: selectedData, error: selectedError } = await client
@@ -341,7 +476,9 @@
           clientUpdatedAt: selected.client_updated_at || null,
           updatedAt: selected.updated_at || null,
           classId: null,
-          educatorId: selected.educator_user_id || accessRow.educator_id || user.id
+          educatorId: selected.educator_user_id || accessRow.educator_id || user.id,
+          educatorStudents,
+          rosterUnavailable
         }, expectedGeneration);
       }
 
@@ -349,6 +486,8 @@
         status: "authorized",
         mode: "educator",
         userId: user.id,
+        educatorStudents,
+        rosterUnavailable,
         studentId: null,
         classId: null,
         educatorId: accessRow.educator_id || user.id

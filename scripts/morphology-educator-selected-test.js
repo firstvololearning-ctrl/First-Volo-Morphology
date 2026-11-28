@@ -151,7 +151,7 @@ function bootSelected(options = {}) {
   };
 }
 
-async function bootAccess(search, user, selectedResponse) {
+async function bootAccess(search, user, selectedResponse, educatorStudents = []) {
   const calls = [];
   let authListener = null;
   const elements = new Map();
@@ -198,7 +198,25 @@ async function bootAccess(search, user, selectedResponse) {
           }
         };
       }
+      if (name === "list_morphology_practice_plan_learners") {
+        return Promise.resolve({ data: educatorStudents.filter(student => student.progress_available), error: null });
+      }
       throw new Error(`Unexpected RPC ${name}`);
+    },
+    from(table) {
+      const rows = {
+        students: educatorStudents.map(student => ({ id: student.student_id, display_name: student.display_name })),
+        classes: [{ id: "class-1" }],
+        class_memberships: educatorStudents.map(student => ({ class_id: "class-1", student_id: student.student_id })),
+        class_product_access: [{ class_id: "class-1" }]
+      };
+      return {
+        select() { return this; },
+        eq() { return this; },
+        is() { return this; },
+        order() { return this; },
+        then(resolve, reject) { return Promise.resolve({ data: rows[table] }).then(resolve, reject); }
+      };
     },
     auth: {
       onAuthStateChange(listener) { authListener = listener; },
@@ -460,7 +478,36 @@ test("educator without studentId remains generic educator", async () => {
   const boot = await bootAccess("", { id: "educator-auth-1", is_anonymous: false });
   assert.equal(boot.context.mode, "educator");
   assert.equal(boot.context.studentId, null);
-  assert.deepEqual(boot.calls.map(call => call.name), ["get_morphology_access_context"]);
+  assert.deepEqual(boot.calls.map(call => call.name), [
+    "get_morphology_access_context", "list_morphology_practice_plan_learners"
+  ]);
+});
+
+test("account roster includes a student awaiting permission without loading progress", async () => {
+  const roster = [{ student_id: A, display_name: "Owl 7", progress_available: false }];
+  const boot = await bootAccess("", { id: "educator-auth-1", is_anonymous: false }, null, roster);
+  assert.equal(boot.context.status, "authorized");
+  assert.deepEqual(JSON.parse(JSON.stringify(boot.context.educatorStudents)), roster);
+  assert.equal(boot.calls.some(call => call.name === "get_morphology_student_state_for_educator"), false);
+});
+
+test("selected student awaiting permission gets an explanation without a progress read", async () => {
+  const roster = [{ student_id: A, display_name: "Owl 7", progress_available: false }];
+  const boot = await bootAccess(`?studentId=${A}`, { id: "educator-auth-1", is_anonymous: false }, null, roster);
+  assert.equal(boot.context.status, "selected-error");
+  assert.equal(boot.context.accessReason, "permission-required");
+  assert.equal(boot.context.studentId, A);
+  assert.equal(boot.context.studentName, "Owl 7");
+  assert.match(boot.gate.innerHTML, /required permission has not been verified/);
+  assert.equal(boot.calls.some(call => call.name === "get_morphology_student_state_for_educator"), false);
+});
+
+test("roster availability does not replace student progress authorization", async () => {
+  const roster = [{ student_id: A, display_name: "Owl 7", progress_available: true }];
+  const boot = await bootAccess(`?studentId=${A}`, { id: "educator-auth-1", is_anonymous: false }, { data: null, error: { message: "denied" } }, roster);
+  assert.equal(boot.context.status, "selected-error");
+  assert.notEqual(boot.context.status, "authorized");
+  assert.equal(boot.calls.filter(call => call.name === "get_morphology_student_state_for_educator").length, 1);
 });
 
 test("multiple selected targets fail closed without educator read", async () => {
